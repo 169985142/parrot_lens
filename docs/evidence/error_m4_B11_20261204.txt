@@ -1,0 +1,49 @@
+Traceback (most recent call last):
+  File "D:\WORK\智能图像处理\期末考核\parrot_lens\run.py", line 161, in run_module
+    result = IMPLEMENTED[key](ctx)
+  File "D:\WORK\智能图像处理\期末考核\parrot_lens\run.py", line 211, in _mod_m4
+    return m4_anomaly.run(force_retrain=ctx.get("force_retrain", False))
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\WORK\智能图像处理\期末考核\parrot_lens\modules\m4_anomaly.py", line 445, in run
+    train_errs = per_sample_error(model, t_train, device)
+  File "D:\WORK\智能图像处理\期末考核\parrot_lens\modules\m4_anomaly.py", line 321, in per_sample_error
+    recon = model(x)
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "D:\WORK\智能图像处理\期末考核\parrot_lens\modules\m4_anomaly.py", line 190, in forward
+    return self.dec(self.enc(x))
+                    ~~~~~~~~^^^
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "D:\WORK\智能图像处理\期末考核\parrot_lens\modules\m4_anomaly.py", line 159, in forward
+    return self.net(x)
+           ~~~~~~~~^^^
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\container.py", line 250, in forward
+    input = module(input)
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1775, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\module.py", line 1786, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\conv.py", line 548, in forward
+    return self._conv_forward(input, self.weight, self.bias)
+           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\WORK\智能图像处理\期末考核\shiny_lens\.venv\Lib\site-packages\torch\nn\modules\conv.py", line 543, in _conv_forward
+    return F.conv2d(
+           ~~~~~~~~^
+        input, weight, bias, self.stride, self.padding, self.dilation, self.groups
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+RuntimeError: Input type (torch.cuda.FloatTensor) and weight type (torch.FloatTensor) should be the same

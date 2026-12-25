@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ParrotLens · 鹦鹉健康外观筛查</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="site-head">
+    <h1>ParrotLens 鹦鹉健康外观筛查</h1>
+    <span class="sub">《智能图像处理》期末考核</span>
+  </header>
+
+  <p class="lede">
+    上传一张粪便照片和若干张体态照片，系统给出「健康 / 建议观察 / 建议就医」三档结论，
+    并列出可以逐项复核的数值证据。本系统只做外观筛查，不能替代兽医诊断。
+  </p>
+
+  <!-- 全局错误区：提交失败或被拒绝时在这里显示。
+       用 role="alert" 让屏幕阅读器立即朗读，而不是只在视觉上变红。 -->
+  <div id="error-summary" class="alert hidden" role="alert" aria-labelledby="error-title" tabindex="-1">
+    <strong id="error-title">提交未完成</strong>
+    <div id="error-body"></div>
+  </div>
+
+  <!-- ============================ 上传表单 ============================ -->
+  <section id="upload-panel" class="card" aria-labelledby="upload-title">
+    <h2 id="upload-title">第一步：上传两张照片</h2>
+    <p class="hint">
+      两类照片都必须提交：只给体态照会漏掉粪便证据，只给粪便照则无法定位各部位。
+      两张都放在光线均匀、背景干净的地方拍摄，效果最好。
+    </p>
+
+    <form id="upload-form" novalidate>
+      <div class="upload-grid">
+
+        <div class="slot" id="slot-posture">
+          <div class="slot-title">
+            体态照片<span class="req">必填</span>
+            <span class="limit" id="limit-posture"></span>
+          </div>
+          <p class="hint">鹦鹉全身或半身正面照，鸟要占画面较大面积，眼睛与喙清楚可见。可一次选多张（上限 5 张），系统会逐张判定并取最差的一张作为依据。</p>
+          <label for="field-posture" class="sr-only">选择体态照片，可多选</label>
+          <input type="file" id="field-posture" name="posture" multiple
+                 accept=".jpg,.jpeg,.png,.bmp,.webp,image/*">
+          <div class="thumbs" id="thumbs-posture"></div>
+        </div>
+
+        <div class="slot" id="slot-dropping">
+          <div class="slot-title">
+            粪便照片<span class="req">必填</span>
+            <span class="limit" id="limit-dropping"></span>
+          </div>
+          <p class="hint">排泄物近照，尽量在干净底面上拍，避免背景与粪便颜色接近。可一次选多张（上限 3 张）。</p>
+          <label for="field-dropping" class="sr-only">选择粪便照片，可多选</label>
+          <input type="file" id="field-dropping" name="dropping" multiple
+                 accept=".jpg,.jpeg,.png,.bmp,.webp,image/*">
+          <div class="thumbs" id="thumbs-dropping"></div>
+        </div>
+
+      </div>
+
+      <div class="actions">
+        <button type="submit" id="submit-btn">开始筛查</button>
+        <button type="reset" id="reset-btn" class="secondary">清空重选</button>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </section>
+
+  <!-- ============================ 结果区 ============================ -->
+  <section id="result-panel" class="hidden" aria-labelledby="result-title">
+    <div class="card">
+      <h2 id="result-title">第二步：筛查结果</h2>
+      <div id="verdict-box"></div>
+      <p class="reason" id="verdict-reason"></p>
+
+      <div class="preview-grid" id="preview-grid"></div>
+
+      <h3>命中规则与可复核证据</h3>
+      <ul class="evidence" id="evidence-list"></ul>
+
+      <div class="table-scroll" id="posture-table-wrap"></div>
+      <div class="table-scroll" id="dropping-table-wrap" style="margin-top:16px"></div>
+
+      <div class="meta" id="ref-meta"></div>
+
+      <div class="disclaimers">
+        <h3>使用限制</h3>
+        <ul id="disclaimer-list"></ul>
+      </div>
+    </div>
+  </section>
+
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

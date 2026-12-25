@@ -1,0 +1,18 @@
+# ParrotLens 运行依赖
+#
+# 版本号取本机实测通过的值，不写 ~= 之类范围，避免教师机装到不兼容的新版本。
+#
+# 说明：本文件曾只列 numpy 与 opencv（阶段一状态），后续加入 M2 检测器与
+# M4 自编码器后实际依赖已扩大。此处按当前真实依赖补全，避免按此文件安装后
+# 出现「导入 torch 失败」。
+#
+# 安装命令（由使用者在 PowerShell 中执行）：
+#   pip install -r requirements.txt
+#
+# 若需 GPU 版 torch，请先按 pytorch.org 给出的命令单独安装 torch/torchvision，
+# 再执行上面的命令，避免 pip 装成 CPU 版。
+
+numpy==2.5.5
+opencv-python==5.1.0.95
+torch==2.9.1
+torchvision==0.24.1
