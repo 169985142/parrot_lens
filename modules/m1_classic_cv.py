@@ -188,7 +188,10 @@ def metric_cere(part: dict) -> dict:
     v = part["V"].astype(np.float32)
     s = part["S"].astype(np.float32)
 
-    # 待确认：v 为空时，下一行的 np.percentile 会先抛异常，后面的 v.size 保护来不及生效；当前调用方 region_boxes 保证区域至少 1 像素。
+    if v.size == 0:
+        # 空区域没有像素可算分位；直接返回 0，避免 np.percentile 抛异常。
+        return {"cere_highlight_ratio": 0.0, "cere_sat_std": 0.0}
+
     # 高光判据取 V 通道（明度）的上尾部分。用绝对阈值 200 在多数照片上偏严格，改为相对该区域自身分布取 85 分位以上作为高光门槛，适应性更好。
     hi_thr = max(180.0, float(np.percentile(v, 85)))
     highlight_ratio = float(np.mean(v >= hi_thr)) if v.size else 0.0
@@ -356,7 +359,8 @@ def score_against_reference(metrics_row, ref) -> dict:
         if not bigger_is_worse:
             z = -z
 
-        # 待确认：exceeded 用 config 里的全局 `M1_Z_THRESHOLD` 判定，而 run() 最终使用的是健康集分位算出的阈值，同一份评分里存在两套越界口径。
+        # `exceeded` 只是 config 的初步提示标记；最终判定在 run() / 网页层
+        # 用健康标定集分位阈值重新计算，不要把它当作最终判定结果。
         exceeded = z >= C.M1_Z_THRESHOLD
         details[k] = {
             "value": v,
@@ -377,13 +381,12 @@ def score_against_reference(metrics_row, ref) -> dict:
             "n_effective_metrics": len(details) - len(degenerate_keys)}
 
 
-def parts_from_flags(flag_keys, threshold: float = None, details: dict = None) -> list:
+def parts_from_flags(flag_keys) -> list:
     """
     将越界的指标名按部位归并成一个列表。
 
     同一个部位可能有多个指标同时越界（比如眼周同时有均值与 95 分位两个指标超标），归并后每个部位只出现一次，并附带所有命中的指标名称，方便界面和报告直接展示。
     """
-    # 待确认：`threshold` 与 `details` 两个参数在函数体内未使用，保留签名可能是为了兼容旧调用。
     parts = {}
     for k in flag_keys:
         part = C.M1_METRIC_PART.get(k, "unknown")
@@ -522,9 +525,9 @@ def count_flags(metric_details: dict, threshold: float) -> int:
     """
     按指定的阈值重新统计越界指标的个数。
 
-    score_against_reference 在算 z 分数时用的是 config 里的默认阈值来标记 exceeded（是否越界），但选阈值时需要拿同一批 z 值换不同的门槛重新计数，所以这里直接读 z 而不读已有的 exceeded 标记。
+    score_against_reference 计算 z 时并不依赖阈值；其中的 exceeded 只是 config 的初步提示标记。
+    选阈值时需要拿同一批 z 值换不同门槛重新计数，所以这里直接读取 z，不使用已有的 exceeded 标记。
     """
-    # 待确认：文档称"算 z 时用 config 默认阈值"，但 z 计算本身并不依赖阈值；只有 score_against_reference 里的 exceeded 标记用到了 M1_Z_THRESHOLD。
     n = 0
     for _k, d in metric_details.items():
         if d.get("z", 0.0) >= threshold:
@@ -631,14 +634,13 @@ def run(verbose: bool = True, save_result: bool = True) -> dict:
     # 真实照片和合成图像分开统计，避免把两种来源混在一起报数导致口径不清。
     real_paths = [p for p, is_real in healthy if is_real]
     syn_paths = [p for p, is_real in healthy if not is_real]
-    # 待确认：真实照片达到 20 张才作为标定域，这一门槛的依据未在本模块说明。
-    is_real_domain = len(real_paths) >= 20
+    # 真实样本达到最低数量才使用真实域；不足且没有合成样本时才退回真实样本。
+    is_real_domain = len(real_paths) >= C.M1_MIN_REAL_SAMPLES
+    use_real = is_real_domain or not syn_paths
+    pool = real_paths if use_real else syn_paths
+    domain = "REAL" if use_real else "SYNTHETIC"
 
-    # 优先用真实照片。只有当真实数据不足时才退回合成数据，并在结果里标明来源，方便调用方区分。
-    pool = real_paths if is_real_domain else (real_paths or syn_paths)
-    domain = "REAL" if is_real_domain else "SYNTHETIC"
-
-    # 这里有一个需要确认的不一致：如果真实照片不够 20 张但并非空集，pool 里装的仍然是 real_paths（真实图片的路径列表），但 domain 变量却被标成了 "SYNTHETIC"，这和上面说的「在结果里标明数据来源」对不上。接下来用固定随机种子打乱样本顺序，再按 DEMO_TRAIN_RATIO 的比例把数据切成标定集和评估集，两部分不重叠，保证后续拟合和评估用的是不同的样本。
+    # 用固定随机种子打乱样本顺序，再按 DEMO_TRAIN_RATIO 切成互不重叠的标定集与评估集。
     rng = np.random.RandomState(C.SEED)
     idx = np.arange(len(pool))
     rng.shuffle(idx)

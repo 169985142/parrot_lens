@@ -574,11 +574,8 @@ def train(pairs, id_map, locs, size: int, n_classes: int,
         模型参数本身则延续；这正是「两阶段」的实现方式。
         """
         nonlocal optimizer
-        # 待确认：if / else 两支写法相同，效果都是重建优化器。本次只记录，不改动代码。
-        if optimizer is None:
-            optimizer = torch.optim.Adam(model.parameters(), lr=C.M3_LR)
-        else:
-            optimizer = torch.optim.Adam(model.parameters(), lr=C.M3_LR)
+        # 每个阶段重新建立 Adam；阶段二不继承阶段一的优化器状态。
+        optimizer = torch.optim.Adam(model.parameters(), lr=C.M3_LR)
 
         # 每轮重新打乱样本顺序；批次直接从内存索引切片，不依赖 DataLoader（PyTorch 自带的按批次取数据的工具）。
         for ep in range(1, n_ep + 1):

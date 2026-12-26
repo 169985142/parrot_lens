@@ -112,15 +112,13 @@ def load_stage_evidence() -> dict:
     # 粪便通道：M5
     # M5 结果里取分类准确率与偏离阈值；classification 缺失时 accuracy 为 None。
     m5 = common.read_json(os.path.join(C.OUTPUT_DIR, "m5_result.json"), default=None)
-    if m5 and m5.get("ok"):
+    if m5 and m5.get("ok") and m5.get("status", "ready") == "ready":
         ev["dropping"]["m5"] = {
             "accuracy": (m5.get("classification") or {}).get("accuracy"),
             "n_poultry": m5.get("n_poultry", 0),
             "n_parrot": m5.get("n_parrot", 0),
             "deviation_thresholds": m5.get("deviation_thresholds", {}),
         }
-        # 待确认：M5 在数据未就位时也会返回 ok=True（status=waiting_data），
-        # 这里只看 ok 会把没有任何粪便证据的结果误标为可用。
         ev["dropping"]["available"] = True
         ev["dropping"]["source"].append("M5 粪便形态判别")
 
@@ -369,10 +367,9 @@ def run(verbose: bool = True, save_result: bool = True) -> dict:
     #   rule_checks / rule_problems / n_rules_ok 是规则自检结果；
     #   live_evidence_ratio 是真实数据距阈值的倍数；
     #   verdict_levels 固定列出三档中文档位。
-    # 待确认：自检 problems 非空时本结构仍返回 ok=True，只在 rule_problems 中体现不一致。
     out = {
         "module": "m6",
-        "ok": True,
+        "ok": not problems,
         "stage": "rule_based_fusion",
         "evidence": ev,
         "rule_checks": checks,
@@ -390,8 +387,11 @@ def run(verbose: bool = True, save_result: bool = True) -> dict:
     }
 
     if save_result:
-        # 待确认：common.write_json 的布尔返回值未被检查，写盘失败不会在本模块告警。
-        common.write_json(os.path.join(C.OUTPUT_DIR, "m6_result.json"), out)
+        if not common.write_json(os.path.join(C.OUTPUT_DIR, "m6_result.json"), out):
+            con.fail("M6 结果文件写入失败：outputs/m6_result.json")
+            out["ok"] = False
+            if "reason" not in out:
+                out["reason"] = "m6_result.json 写入失败"
 
     if verbose:
         con.info("规则层自检：%d / %d 通过" % (out["n_rules_ok"], out["n_rules_total"]))

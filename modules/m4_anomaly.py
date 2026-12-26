@@ -243,21 +243,6 @@ def load_part_dataset(paths, use_m3: bool = True) -> tuple:
                 {}, {})
     return np.stack(arrs, axis=0), sources, missing
 
-    # 待确认：以上 return 之后的代码不可达（与 load_dataset 重复），疑似遗留；
-    # 本次只记录，不删除也不改动。
-    arrs = []
-    sources = {}
-    for p in paths:
-        bgr = imio.imread(p)
-        if bgr is None:
-            continue
-        arr, src = build_input(bgr)
-        arrs.append(arr)
-        sources[src] = sources.get(src, 0) + 1
-    if not arrs:
-        return np.zeros((0, 3, C.M4_INPUT_SIZE, C.M4_INPUT_SIZE), np.float32), {}
-    return np.stack(arrs, axis=0), sources
-
 
 # ---------------------------------------------------------------- 网络
 
@@ -782,9 +767,13 @@ def run_parts(force_retrain: bool = False, verbose: bool = True,
         return {"module": "m4", "ok": False, "reason": "部位级数据为空",
                 "train_sources": train_sources, "eval_sources": eval_sources}
 
-    # 待确认：这里只取来源统计的第一个键作为整体 mask_source；
-    # 若标定集混有多种来源，该字段只能代表其中一种，本次仅记录不改动。
-    mask_source = (list(train_sources.keys())[0] if train_sources else "unknown")
+    # 单一来源时保留原名称；多种来源时按名称排序后用 + 连接，避免只代表第一个键。
+    if not train_sources:
+        mask_source = "unknown"
+    elif len(train_sources) == 1:
+        mask_source = next(iter(train_sources))
+    else:
+        mask_source = "+".join(sorted(train_sources))
     if verbose:
         con.ok("标定集 %d 张、评估集 %d 张，部位切分来源：%s"
                % (train_tensor.shape[0], eval_tensor.shape[0], mask_source))

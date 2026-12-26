@@ -46,6 +46,10 @@ from utils import common, console as con, imio
 # 又不至于让批量生成太慢。
 SYN_W, SYN_H = 640, 480
 
+# 种子偏移：让异常样本的基础鸟错开随机流，数值固定以保证可复现。
+ABNORMAL_BASE_SEED_OFFSET = 100003
+DEMO_ABNORMAL_SEED_OFFSET = 7000
+
 
 # ---------------------------------------------------------------- 合成：健康
 
@@ -93,7 +97,7 @@ def _pt(frac_xy, subj_w, subj_h):
     return int(round(frac_xy[0] * subj_w)), int(round(frac_xy[1] * subj_h))
 
 
-def _render_bird(rng, subj_w, subj_h, body_color, seed):
+def _render_bird(rng, subj_w, subj_h, body_color):
     """在主体框内绘制一只简化鹦鹉。
 
     刻意不追求写实，只保证三件事：主体与背景可分（供主体定位）、各部位
@@ -103,7 +107,6 @@ def _render_bird(rng, subj_w, subj_h, body_color, seed):
     返回 (画布, 前景掩码, 几何字典)。几何字典会被异常绘制直接复用，
     这样异常斑块一定画在同一只鸟身上，不会因为重算随机数而错位。
     """
-    # 待确认：形参 seed 在函数体内没有用到，随机性全部来自传入的 rng。
     canvas = np.zeros((subj_h, subj_w, 3), np.uint8)
     mask = np.zeros((subj_h, subj_w), np.uint8)
 
@@ -199,7 +202,7 @@ def make_healthy(seed: int):
     if subj_h > SYN_H - 40:
         subj_h = SYN_H - 40
 
-    canvas, mask, geom = _render_bird(rng, subj_w, subj_h, body_color, seed)
+    canvas, mask, geom = _render_bird(rng, subj_w, subj_h, body_color)
 
     # 随机摆放，但保证四周留边
     x0 = int(rng.randint(20, SYN_W - subj_w - 20))
@@ -231,11 +234,9 @@ def make_abnormal(seed: int, kind: str = None):
     很容易被误读成「方法无效」，实际是数据生成有 bug。
     """
     rng = np.random.RandomState(seed)
-    img, geom = make_healthy(seed + 100003)
+    img, geom = make_healthy(seed + ABNORMAL_BASE_SEED_OFFSET)
 
     # 异常只在这只基础鸟的几何上作画，同一 seed 的基础鸟体固定。
-    # 待确认：+100003 与 build_synthetic 中的 +7000 均为硬编码种子偏移，
-    # 注释未说明取值依据；从效果看它们只是错开各批样本的随机流。
     kinds = ["eye", "cere", "plumage"]
     # 未显式指定 kind 时随机抽一种；build_synthetic 总是轮转传入 kind。
     if kind is None:
@@ -359,7 +360,7 @@ def build_synthetic(force: bool = False, verbose: bool = True) -> list:
         name = "abn_%03d_%s.png" % (i, kind)
         path = os.path.join(abnormal_dir, name)
         if force or not os.path.exists(path):
-            img, _ = make_abnormal(C.SEED + 7000 + i, kind)
+            img, _ = make_abnormal(C.SEED + DEMO_ABNORMAL_SEED_OFFSET + i, kind)
             imio.imwrite(path, img)
         records.append({
             "path": imio.to_relative(path, C.ROOT),
@@ -409,6 +410,7 @@ def scan_real_layer(layer: str, verbose: bool = True) -> list:
                 "source": "REAL",
                 "parts": [],
                 "session": common.stable_hash(os.path.dirname(p), 8),
+                "channel": C.CHANNEL_POSTURE,
                 "available": True,
             })
 
@@ -426,9 +428,9 @@ def scan_real_parrots(verbose: bool = True) -> list:
     为什么全部标 healthy：这批照片由拍摄者确认均为健康个体。若日后补入病鸟
     照片，按同一约定改为放进 data/raw/D3/abnormal/ 即可，本函数不需要改。
 
-    按文件名的前缀分组为「拍摄会话」。同名前缀通常来自同一次批量导出，
-    同一次拍摄的相似帧若被分到标定集与评估集两侧，指标会虚高；
-    以会话为单位切分可以避免这个问题。
+    记录文件名前缀作为「拍摄会话」，供后续按会话切分使用；当前 M1 与 M4
+    的标定/评估仍按单张图片划分，并未按会话分组，这是 README 已记录的
+    已知口径缺口。
     """
     base = os.path.join(C.DATA_DIR, "鹦鹉照片")
     records = []
@@ -440,7 +442,6 @@ def scan_real_parrots(verbose: bool = True) -> list:
         # 取文件名前 8 个字符作为会话键：导出工具常以时间戳或哈希前缀命名，
         # 同批次的文件前缀高度相似。取不到就退化为整个目录一个会话。
         session = name[:8] if len(name) >= 8 else "misc"
-        # 待确认：模块代码目前没有读取 session 字段做数据切分，该字段只在 manifest 中留存。
         # 显式写入 channel=posture，下游 M0/M1 靠该字段把体态图与粪便图分开。
         records.append({
             "path": imio.to_relative(p, C.ROOT),
@@ -464,7 +465,7 @@ def scan_droppings(verbose: bool = True) -> list:
 
     - data/raw/D2/：家禽粪便公开数据集，用于训练粪便通道。这些图带真实
       病征标签（healthy / cocci / salmo / ncd），是通道的主要监督信号。
-    - data/raw/D3/droppings/：自建鹦鹉粪便图。当前为空——拍摄者无法提供。
+    - data/鹦鹉粪便/：自建鹦鹉粪便图。当前为空——拍摄者无法提供。
       一旦补入，用于本物种的域适配与验证。
 
     需要说明的局限：没有鹦鹉粪便图时，粪便通道是一个纯家禽域模型，
@@ -496,16 +497,14 @@ def scan_droppings(verbose: bool = True) -> list:
                 })
 
     # 自建鹦鹉粪便图（当前预期为空）
-    # 待确认：本函数 docstring 写自建鹦鹉粪便图位于 data/raw/D3/droppings/，
-    # 但这里实际扫描 data/鹦鹉粪便，两处路径约定不一致，需确认以哪个为准。
     own = os.path.join(C.DATA_DIR, "鹦鹉粪便")
     if os.path.isdir(own):
         for p in imio.list_images(own):
-            # 待确认：自建样本一律标 healthy；日后若补入病鸟图，标签约定尚未定义。
+            # 没有标注约定的自建粪便先记为 uncertain，不能默认当作健康样本。
             records.append({
                 "path": imio.to_relative(p, C.ROOT),
                 "layer": C.LAYER_D3,
-                "label": "healthy",
+                "label": "uncertain",
                 "source": "REAL",
                 "domain": "parrot",
                 "parts": [],
@@ -595,8 +594,6 @@ def build(force: bool = False, with_synthetic: bool = True, verbose: bool = True
     seen = set()
     unique = []
     # 去重键为 (path, label, channel) 三元组，三项都相同才算重复。
-    # 待确认：scan_real_parrots 写 channel="posture"，scan_real_layer 不写 channel；
-    # 若两者真扫到同一文件，三元组不同反而不会去重，与上一行注释的意图不符。
     for r in records:
         key = (r.get("path"), r.get("label"), r.get("channel"))
         if key in seen:
@@ -625,9 +622,8 @@ def build(force: bool = False, with_synthetic: bool = True, verbose: bool = True
 
     manifest = {
         "version": "1.0",
-        # 待确认：created 存的是记录条数的 SHA-256 前 8 位，不是日期时间；
-        # 字段名容易被当作创建时间，下游若使用需先核对含义。
-        "created": common.stable_hash(str(len(records)), 8),
+        # records_hash 是记录条数的短哈希，不是日期时间；字段名与取值含义保持一致。
+        "records_hash": common.stable_hash(str(len(records)), 8),
         "n_records": len(records),
         "n_real": n_real,
         "n_synthetic": len(records) - n_real,

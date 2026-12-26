@@ -48,9 +48,9 @@ def data_needs_rebuild() -> tuple:
     """判断数据索引是否需要重建，返回 (是否需要, 原因)。
 
     只检查「索引是否存在」是不够的。实际会遇到两种情况：索引在但图片被删了、
-    或者索引记录的路径与磁盘上的实际位置对不上。这两种情况下若不重建，
-    模块会报「没有可用样本」，使用者很难判断到底是数据没准备还是路径配错了。
-    因此在启动前抽查记录对应文件是否真实存在，缺失比例过高就重建索引。
+    或者索引记录的路径与磁盘上的实际位置对不上。因此启动前检查记录对应文件
+    是否真实存在：索引缺失、为空或全部记录缺失时重建；仅部分缺失时保留索引，
+    由主流程提示并跳过缺失项，不因为图片缺失而反复重建索引。
     """
     if not os.path.exists(C.MANIFEST):
         return True, "数据索引不存在"
@@ -70,8 +70,7 @@ def data_needs_rebuild() -> tuple:
     if missing == len(records):
         return True, "索引中的图片全部缺失"
     if missing > max(5, int(len(records) * 0.2)):
-        # 待确认：docstring 称「缺失比例过高就重建索引」，但此处超过
-        # max(5, 记录数 20%) 时返回 False，只警告并跳过缺失项；仅全部缺失才返回 True。
+        # 缺失超过 max(5, 记录数 20%) 时保留索引并提示跳过缺失项；只有全部缺失才重建。
         return False, "有 %d/%d 张图片缺失，将跳过缺失项继续运行" % (missing, len(records))
     return False, ""
 
@@ -287,10 +286,11 @@ def _status_marks(status: str) -> str:
             "waiting": "等待数据"}.get(status, status)
 
 
-def write_summary(modules, env, started_at, elapsed, out_path) -> str:
+def write_summary(modules, env, started_at, elapsed, out_path) -> bool:
     """生成 summary.md。
 
     内容与终端输出严格对应，行序也一致，这样事后核对时不必在两种格式之间换算。
+    返回是否成功写盘。
     """
     lines = []
     lines.append("# ParrotLens 运行结果汇总")
@@ -839,10 +839,7 @@ def write_summary(modules, env, started_at, elapsed, out_path) -> str:
     lines.append("")
 
     text = "\n".join(lines)
-    # 待确认：common.write_text 返回 False 时本函数没有向上传递，main 仍会打印
-    # 「结果已写入 outputs/summary.md」；是否需要检查返回值并提示失败，需确认。
-    common.write_text(out_path, text)
-    return text
+    return bool(common.write_text(out_path, text))
 
 
 # ---------------------------------------------------------------- 主流程
@@ -866,10 +863,8 @@ def main(argv=None) -> int:
                         help="不输出可视化图片，只出数字")
     parser.add_argument("--rebuild-demo", action="store_true",
                         help="强制重新生成受控验证集")
-    # 待确认：--retrain 的 help 只写「强制重新训练 M4」，但 force_retrain 实际会同时
-    # 传给 M3、M4、M5；需确认文案是否应改为覆盖三个带训练过程的模块。
     parser.add_argument("--retrain", action="store_true",
-                        help="强制重新训练 M4 自编码器（默认加载已交付的权重）")
+                        help="强制重新训练 M3、M4、M5（默认加载已交付的权重）")
     parser.add_argument("--overall", action="store_true",
                         help="M4 改用整体重建（旧口径，误报率 20.4%%）；"
                              "默认走部位级重建（8.2%%）")
@@ -911,9 +906,7 @@ def main(argv=None) -> int:
 
     # 数据索引缺失或失效时自动构建，不让使用者卡在这一步
     need, why = data_needs_rebuild()
-    # 待确认：分支条件只看 --build-data 或索引失效；仅传 --rebuild-demo 而索引正常时
-    # 不会进入 build，因而「强制重新生成受控验证集」不会生效，需与 --build-data 同用。
-    if args.build_data or need:
+    if args.build_data or need or args.rebuild_demo:
         con.title("ParrotLens 数据准备")
         if why:
             con.info("重建原因：%s" % why)
@@ -973,12 +966,18 @@ def main(argv=None) -> int:
              % (n_ok, n_fail, n_pend, n_wait, elapsed))
 
     out_path = os.path.join(C.OUTPUT_DIR, "summary.md")
-    write_summary(results, env, started, elapsed, out_path)
-    con.ok("结果已写入 outputs/summary.md")
+    summary_ok = write_summary(results, env, started, elapsed, out_path)
+    if summary_ok:
+        con.ok("结果已写入 outputs/summary.md")
+    else:
+        con.fail("结果文件写入失败：outputs/summary.md")
 
-    if n_fail:
+    if n_fail or not summary_ok:
         # 只要有一个模块失败就以 1 退出，便于外层脚本或教师判断是否全部通过
-        con.warn("存在失败模块，详情见 outputs/error_*.txt")
+        if n_fail:
+            con.warn("存在失败模块，详情见 outputs/error_*.txt")
+        else:
+            con.warn("汇总文件未写成功")
         return 1
     return 0
 

@@ -657,9 +657,11 @@ def _one_posture(item, ref: dict) -> dict:
 
     m4b = _m4_block(bgr, ref)
 
-    # 单张内的体态合成：M1 与 M4 取最大倍数（config.WEB_POSTURE_COMBINE）
+    # 单张内的体态合成：M1 与 M4 按 config.WEB_POSTURE_COMBINE 取最大倍数。
     ratio = m1b["ratio"]
     if m4b.get("ok"):
+        if C.WEB_POSTURE_COMBINE != "max":
+            raise ValueError("不支持的 WEB_POSTURE_COMBINE：%s" % C.WEB_POSTURE_COMBINE)
         ratio = max(ratio, m4b["ratio"])
 
     return {

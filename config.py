@@ -23,20 +23,12 @@ DATA_DIR = os.path.join(ROOT, "data")
 RAW_DIR = os.path.join(DATA_DIR, "raw")
 DEMO_DIR = os.path.join(DATA_DIR, "demo")
 MANIFEST = os.path.join(DATA_DIR, "manifest.json")
-# 待确认：SPLIT_DIR / SPLIT_FILE 在当前代码中未见引用，data/ 下也没有 splits 目录；
-# 若为预留的固定划分落盘位置，需确认由哪个模块写入与读取。
-SPLIT_DIR = os.path.join(DATA_DIR, "splits")
-SPLIT_FILE = os.path.join(SPLIT_DIR, "splits.json")
-
 # 权重目录：M3 / M4 / M5 的 .pt 权重随项目交付，默认只加载不重训。
 MODELS_DIR = os.path.join(ROOT, "models", "weights")
 # 运行产物根目录：各模块结果 JSON、summary.md 与错误日志都写在这里。
 OUTPUT_DIR = os.path.join(ROOT, "outputs")
 # 可视化图根目录，其下按模块分子目录（当前为 m0、m1）。
 VIS_DIR = os.path.join(OUTPUT_DIR, "vis")
-# 待确认：DOCS_DIR 在当前代码中未见引用，docs/ 目录当前为空。
-DOCS_DIR = os.path.join(ROOT, "docs")
-
 # ---------------------------------------------------------------- 数据分层
 #
 # 输入通道与数据层是两件不同的事，不要混为一谈。
@@ -91,17 +83,12 @@ SEED = 20241230
 # ---------------------------------------------------------------- 图像尺寸
 
 PREP_MAX_SIDE = 1280     # 预处理长边上限，超过则等比缩小，控制内存与耗时
-# 待确认：VIS_MAX_SIDE 在当前代码中未见引用；可视化长边上限实际并未通过它控制。
-VIS_MAX_SIDE = 640       # 可视化输出长边上限
-
 # ---------------------------------------------------------------- M0 预处理
 
 # 取值范围 0~1（实现里会 clip 到该区间），0 为不校正。
 M0_WB_STRENGTH = 1.0     # 灰度世界白平衡强度，1.0 为完全校正
 M0_CLAHE_CLIP = 2.0      # CLAHE 裁剪限制，过大易放大噪声
 M0_CLAHE_TILE = 8        # CLAHE 分块数
-# 待确认：M0_DENOISE_D 在当前代码中未见引用；M0 的 denoise 使用函数默认值 d=5，
-# 修改该常量不会改变预处理结果。
 M0_DENOISE_D = 5         # 双边滤波邻域直径
 
 # ---------------------------------------------------------------- M1 传统指标
@@ -121,10 +108,14 @@ M1_REGIONS = {
     "plumage": (0.05, 0.35, 0.90, 0.45),
 }
 
-# 异常判定阈值：以健康参考分布的 z 分数为准。
-# 取 2.0 而不是 1.96，是为了让健康样本的误报率略低于 5%，
-# 因为本任务的漏判代价高于误报，宁可放宽一点。
+# 初步提示阈值：只用于 score_against_reference 给单指标打「值得关注」标记。
+# 真正的异常判定阈值由 run() 用健康标定集的 max-z 分布计算（当前约 3.29）。
+# 这里取 2.0 而不是 1.96，是让初步提示略宽松；最终误报率仍由分位阈值控制。
 M1_Z_THRESHOLD = 2.0
+
+# 真实域的最小样本数。真实照片不足 20 张时退回合成域，避免真实样本太少
+# 导致分位数与均值不稳定；当前 D3 有 97 张，不会触发该分支。
+M1_MIN_REAL_SAMPLES = 20
 
 # 参考分布的拟合分位数，用于 V8 要求的「超出健康分布 95% 分位」这类证据表述
 # 单位：百分位（0~100），不是 0~1 比例。
@@ -288,12 +279,8 @@ M4_WEIGHTS = os.path.join(MODELS_DIR, "m4_autoencoder.pt")
 M3_INPUT_SIZE = 256          # 输入边长。128 太粗分不清蜡膜，512 在 1.2 万张上太慢
 M3_NUM_CLASSES = 5           # 0 背景 / 1 头部 / 2 眼周 / 3 蜡膜 / 4 躯干羽毛
 M3_BASE_CH = 32              # UNet 首层通道数，逐级翻倍
-# 待确认：M3_EPOCHS 与 M3_NUM_WORKERS 在当前代码中未被任何模块引用；
-# 两阶段训练实际使用下方的 M3_STAGE1_EPOCHS / M3_STAGE2_EPOCHS。
-M3_EPOCHS = 40
 M3_BATCH = 8
 M3_LR = 1e-3
-M3_NUM_WORKERS = 4
 
 # 前景级与部位级分两阶段训练：先学会分出鸟，再加部位头。
 # 分阶段的理由是一次学五类时，前景信号会把部位信号压掉（部位像素占比太小）。
@@ -425,8 +412,6 @@ M5_LR = 1e-3
 # 必须说清的局限：二分类的高准确率不能反推「能区分病症」。
 # 它只说明「健康与异常在形态特征上可分」，这是更弱但更诚实的结论。
 M5_NUM_CLASSES = 2
-# 待确认：M5_BINARY_LABELS 在当前代码中未被引用；标签展示实际使用 M5_CLASS_LABELS。
-M5_BINARY_LABELS = {0: "健康", 1: "形态异常"}
 
 # 训练轮次。本轮按用户要求由 12 提高到 20；保存验证/测试集独立不参与训练。
 M5_EPOCHS = 20
@@ -434,9 +419,6 @@ M5_WEIGHTS = os.path.join(MODELS_DIR, "m5_dropping.pt")
 
 # 训练 / 验证 / 测试三划分比例。固定种子，保证可复现（V10）。
 # 验证集只用于挑选最佳 epoch 权重，测试集只在训练完成后评估一次。
-# 待确认：M5_TRAIN_RATIO 在当前代码中未被引用；split_three_way 用总样本减去
-# 验证/测试得到训练集，其 0.70 与 1 - 0.15 - 0.15 数值一致。
-M5_TRAIN_RATIO = 0.70
 M5_VAL_RATIO = 0.15
 M5_TEST_RATIO = 0.15
 
@@ -507,7 +489,6 @@ WEB_PREVIEW_MAX_SIDE = 640
 # 体态通道合成口径：取 M1（传统指标）与 M4（部位级重建）两路倍数的最大值。
 # 与 M6 模块开头证据表「任一路明显偏离即建议就医」的原则一致，
 # 不在这里引入新的权重或平均，避免出现两支代码各有一套判定口径。
-# 待确认：web/pipeline.py 当前直接对两路取 max，未读取该常量；改这里不会改变行为。
 WEB_POSTURE_COMBINE = "max"
 
 # 两类照片各自允许的张数上限。

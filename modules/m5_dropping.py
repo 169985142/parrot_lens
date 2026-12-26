@@ -854,11 +854,14 @@ def run(verbose: bool = True, save_result: bool = True,
     model = None
     info = {}
     cls_metrics = {}
+    weights_saved = None
     # force_retrain 为真时不加载磁盘权重，直接走训练分支。
     if not force_retrain:
         model, dev = load_classifier()
-        if model is not None and verbose:
-            con.ok("已加载既有二分类权重，跳过训练")
+        if model is not None:
+            weights_saved = True
+            if verbose:
+                con.ok("已加载既有二分类权重，跳过训练")
 
     # load_classifier 失败时返回 None，于是下面自动进入训练分支。
     if model is None:
@@ -871,8 +874,10 @@ def run(verbose: bool = True, save_result: bool = True,
         model, info, cls_metrics = train_classifier(
             train_recs, val_recs, test_recs, verbose)
         if model is not None:
-            # 训练成功后写回默认权重路径；待确认：save_classifier 的布尔返回值未被检查。
-            save_classifier(model)
+            # 训练成功后写回默认权重路径；保存失败要显式告警并记录。
+            weights_saved = bool(save_classifier(model))
+            if not weights_saved:
+                con.fail("M5 权重保存失败：%s" % C.M5_WEIGHTS)
     else:
         # 加载权重时也要在独立测试集上评估一遍。
         #
@@ -900,18 +905,23 @@ def run(verbose: bool = True, save_result: bool = True,
                 "device": str(dev),
             }
 
+    failed = model is None
+    failure_reason = ""
+    if failed:
+        failure_reason = "M5 分类器训练失败"
+        if isinstance(info, dict) and info.get("error"):
+            failure_reason += "：%s" % info["error"]
+
     # 对外结果结构：
     #   status=ready 表示数据已就位；
     #   split_counts / split_strategy 记录三划分的数量与依据；
     #   feature_stats 是各原始标签的形态特征均值、标准差与样本数；
     #   classification 是二分类测试集指标，仅用于诊断与报告，不进界面；
     #   deviation_thresholds 是 classify_dropping 三档判定所用阈值。
-    # 待确认：若训练失败，model 为 None、classification 为空且 train_info 含 error，
-    # 这里仍返回 ok=True 与 status=ready，仅能从 train_info 看出训练未成功。
     result = {
         "module": "m5",
-        "ok": True,
-        "status": "ready",
+        "ok": not failed,
+        "status": "failed" if failed else "ready",
         "n_poultry": len(poultry),
         "n_parrot": len(parrot),
         "n_train": len(train_recs),
@@ -925,6 +935,7 @@ def run(verbose: bool = True, save_result: bool = True,
         # 二分类指标：内部诊断与报告用，不进界面
         "classification": cls_metrics,
         "train_info": info,
+        "weights_saved": weights_saved,
         "input_size": C.M5_INPUT_SIZE,
         "max_images": C.M5_MAX_IMAGES,
         "deviation_thresholds": C.M5_DEVIATION_THRESHOLDS,
@@ -933,10 +944,16 @@ def run(verbose: bool = True, save_result: bool = True,
                  "训练数据全部来自家禽，未经鹦鹉粪便验证，"
                  "结论须结合体态通道共同判断。"),
     }
+    if failed:
+        result["reason"] = failure_reason
 
     if save_result:
-        # 待确认：common.write_json 的布尔返回值未被检查，写盘失败不会在本模块告警。
-        common.write_json(os.path.join(C.OUTPUT_DIR, "m5_result.json"), result)
+        if not common.write_json(os.path.join(C.OUTPUT_DIR, "m5_result.json"), result):
+            con.fail("M5 结果文件写入失败：outputs/m5_result.json")
+            result["ok"] = False
+            result["status"] = "failed"
+            if not result.get("reason"):
+                result["reason"] = "m5_result.json 写入失败"
 
     if verbose:
         con.warn("本通道仅输出形态偏离程度，不输出病名；"

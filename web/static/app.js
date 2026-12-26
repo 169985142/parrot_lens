@@ -273,11 +273,7 @@
         // 前端独立计时，既用于状态条，也与后端 elapsed 对照。
         var secs = ((Date.now() - started) / 1000).toFixed(1);
         setStatus("分析完成，用时 " + secs + " 秒", false);
-        // 待确认：这里的 if/else 两个分支动作相同（都把 notes 并入 data.notice），保留原逻辑未改。
-        if (notes.length && res.data && !res.data.ok) {
-          // 拒绝判定时把超限提示并进错误区，避免用户看不到
-          res.data.notice = (res.data.notice || []).concat(notes);
-        } else if (notes.length) {
+        if (notes.length && res.data) {
           res.data.notice = (res.data.notice || []).concat(notes);
         }
         render(res.data, secs);
@@ -556,6 +552,15 @@
         list = [single];
       }
 
+      var sourcePreview = "";
+      if (info && info.from_file && info.rows) {
+        info.rows.forEach(function (row) {
+          if (row && row.file === info.from_file) {
+            sourcePreview = row.preview || "";
+          }
+        });
+      }
+
       // 逐张生成预览；单张时仍显示序号 1。
       list.forEach(function (src, i) {
         var fig = document.createElement("figure");
@@ -565,10 +570,8 @@
         var cap = document.createElement("figcaption");
         // 说明缩略图仅用于预览，判定使用的是原图。
         var text = label + "第 " + (i + 1) + " 张（显示为缩略图，判定使用原图）";
-        if (info && info.from_file && list.length > 1) {
-          // 待确认：此处只判断 from_file 存在，未核对当前预览与 from_file 是否对应；
-          // 多张时每张都会追加「结论依据为第 i 张」，是否为本意需确认。
-          // 多张时说明总体结论取自哪一张，这是「取最差」口径的可核对面
+        // 多张时只给结论依据的那张标注来源，方便核对「取最差」口径。
+        if (info && info.from_file && list.length > 1 && src === sourcePreview) {
           text += " · 结论依据为第 " + (i + 1) + " 张";
         }
         cap.textContent = text;

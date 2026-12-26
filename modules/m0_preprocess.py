@@ -100,7 +100,7 @@ def prepare(bgr, max_side: int = None,
     resized = imio.resize_max_side(bgr, max_side)
     wb = white_balance_gray_world(resized, wb_strength)
     enhanced = clahe_on_lab(wb, clahe_clip, clahe_tile)
-    final = denoise(enhanced) if do_denoise else enhanced
+    final = denoise(enhanced, C.M0_DENOISE_D) if do_denoise else enhanced
 
     # 视图基于最终处理后的图像生成，和 M1 计算指标时的输入保持同一口径，确保看到的是同一张图。
     views = build_views(final)
