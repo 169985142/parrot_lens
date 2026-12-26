@@ -4,23 +4,23 @@ M3：关键部位分割模块。
 
 ## 本模块在项目中的位置
 
-课程第 8 章讲了语义分割（一种对图像中每个像素判断它属于哪个类别的任务）：编码器-解码器结构（先把图片一步步缩小提取抽象特征、再一步步放大还原成原尺寸的两段结构）、跳跃连接（把缩小前的细节直接送到放大阶段、帮助找回边界的连接）、逐像素分类，以及用 mIoU 和 Dice 来评估分割效果。本模块从零完整实现 UNet 并用真实标注数据训练，不是直接套用现成模型。
+。本模块从零完整实现 UNet 并用真实标注数据训练，不是直接套用现成模型。
 
-## 必须一开始就说清的限制：CUB 掩码是二值的
+## CUB 掩码是二值的
 
 CUB-200-2011 官方提供两样东西：
 
 - `segmentations/<图片名>.png`：**二值**前景掩码（一种像素级的黑白图，白色表示鸟、黑色表示背景），只区分鸟与背景；
 - `parts/part_locs.txt`：15 个部位关键点的坐标（crown、beak、left eye 等）。
 
-很多人以为有了分割掩码就能直接训练部位分割，这是错的：二值掩码里没有「眼周」「蜡膜」这些类别。因此本模块采用**两级监督**，并且两级用两套口径报数：
+很本模块采用**两级监督**，并且两级用两套口径报数：
 
 | 级别 | 监督来源 | 可以报什么 | 不可以报什么 |
 | --- | --- | --- | --- |
 | 前景级 | CUB 官方二值掩码，逐像素人工标注 | mIoU、Dice | — |
 | 部位级 | 15 个关键点按固定半径生成的热区 | 与导出标签的一致度 | 不能说成「人工像素级 mIoU」 |
 
-这个区分写进代码、写进 summary.md、也要写进报告。混用口径是答辩时最容易被抓住的一处过度声称。
+这个区分写进代码、写进 summary.md。
 
 ## 为什么部位标签用关键点而不是别的方法
 
@@ -29,7 +29,7 @@ CUB-200-2011 官方提供两样东西：
 1. 用 CUB 的关键点做几何弱监督（本模块的选择）；
 2. 放弃部位级，只做前景。
 
-选第 1 条的理由是：M4 的部位级重建（README B9 的改进方向）需要部位掩码，只做前景无法支撑。代价是部位标签不精确，因此如实标注为弱监督。
+选第 1 条的理由是：M4 的部位级重建需要部位掩码，只做前景无法支撑。代价是部位标签不精确，因此如实标注为弱监督。
 
 ## 与 M2 的关系
 
@@ -63,10 +63,7 @@ from utils import common, console as con, imio
 def cub_available() -> bool:
     """
     检查 CUB 图像与关键点文件是否已经就位。
-
-    **不要求官方二值掩码存在。** 这一条是修 bug 时改的：早先把 segmentations/ 目录当成必要条件，但官方掩码是另一个 39 MB 的下载包，只下图像包时该目录不存在，于是 cub_available() 返回 False，整个 M3 被判成「数据未就位」——而实际上图像与 15 个关键点都已经解压好了，部位级训练完全能跑。
-
-    现在只要求「图像目录 + part_locs.txt」。掩码缺失时前景级监督不可用，由 load_foreground_mask() 逐张返回 None，训练自动只用部位级弱标签，并在结果里如实标明，而不是直接拒绝整个模块。
+    掩码缺失时前景级监督不可用，由 load_foreground_mask() 逐张返回 None，训练自动只用部位级弱标签，并在结果里如实标明，而不是直接拒绝整个模块。
     """
     return (os.path.isdir(C.M3_CUB_IMAGES)
             and os.path.exists(C.M3_CUB_PARTS))
@@ -83,9 +80,9 @@ def list_cub_images() -> list:
     """
     列出 CUB 图片及其对应的掩码路径。
 
-    CUB 的目录结构是 images/<类名>/<图片名>.jpg，掩码是 segmentations/<图片名>.png（平铺存放，不带类名子目录）。
+    CUB 的目录结构是 images/<类名>/<图片名>.jpg，掩码是 segmentations/<图片名>.png。
 
-    **掩码缺失时仍然返回图片**，此时掩码位为 None。这一条是修 bug 时改的：早先要求掩码必须存在，否则该图直接跳过，结果只下图像包时配对数为 0，M3 等于完全不可用。现在改为「有掩码就带上，没有就置 None」，训练时按需降级。
+    **掩码缺失时仍然返回图片**，此时掩码位为 None。「有掩码就带上，没有就置 None」，训练时按需降级。
     """
     if not os.path.isdir(C.M3_CUB_IMAGES):
         return []
@@ -155,9 +152,9 @@ def load_part_locs() -> dict:
 
 def load_image_ids() -> dict:
     """
-    读 images.txt，返回 {图片名stem: image_id}。images.txt 是一张把文件名映射到编号的索引表。
+    读 images.txt，返回 {图片名stem: image_id}。
 
-    images.txt 的格式是：image_id 相对路径，位于 CUB_200_2011/ 根目录下，与 parts/ 同级。早先这里用 os.path.dirname(C.M3_CUB_PARTS) 去拼路径，得到的是 parts/images.txt，那个文件不存在，于是映射为空、所有关键点都对不上图片，部位标签全部失效。
+    images.txt 的格式是：image_id 相对路径，位于 CUB_200_2011/ 根目录下，与 parts/ 同级。
     """
     mapping = {}
     # images.txt 与 parts/ 目录同级，即 parts 的上一级才是 images.txt 所在的位置
@@ -226,12 +223,12 @@ def load_official_split() -> dict:
 
 def build_labels(img_shape, fg_mask, part_points, size: int):
     """
-    把前景掩码与关键点合成为多类标签图（一张每个像素标注了类别编号的图）。
+    把前景掩码与关键点合成为多类标签图。
 
-    返回 (labels, valid)。labels 是 size×size 的 uint8（0~255 的 8 位整数，常用来存类别编号）：
+    返回 (labels, valid)。labels 是 size×size 的 uint8：
     - 0：背景；
     - 1..n_classes-1：由关键点圆导出的部位类别；
-    - 255：属于鸟体前景、但未被任何关键点圆覆盖的像素，只在前景级使用，在部位级交叉熵（一种衡量预测类别与真实类别差距的损失函数）中被忽略。
+    - 255：属于鸟体前景、但未被任何关键点圆覆盖的像素，只在前景级使用，在部位级交叉熵中被忽略。
 
     valid 表示这张图是否有可用的部位关键点——没有关键点的图只能用于前景级训练，不能用于部位级。
 
@@ -288,7 +285,7 @@ def load_pair(img_path: str, seg_path: str, size: int, with_parts: bool,
     """
     载入一对图像与掩码，返回 (图像 CHW 浮点格式, 标签图, 是否包含部位信息)。
 
-    当 seg_path 为 None（即官方分割掩码尚未下载）时，改用关键点的外接包络生成一个粗略的前景区域，
+    当 seg_path 为 None时，改用关键点的外接包络生成一个粗略的前景区域，
     并且只写部位标签、不写"整只鸟"这类背景类标签。
     这不是理想的做法，但比直接跳过整张图要好得多：
     有 15 个关键点就足以把眼睛、喙、头部、躯干、尾部的位置框出来，
@@ -333,7 +330,7 @@ def build_labels_from_parts_only(img_shape, part_points, size: int):
     躯干与尾部之间的过渡区域），否则前景会碎成一个个孤立的圆盘，
     这样算出来的前景级 IoU 就没有意义了。
 
-    这里必须诚实：这样得到的"前景"并不是真实的鸟体轮廓，
+    这样得到的"前景"并不是真实的鸟体轮廓，
     因此当本函数被使用时，结果中必须标明前景级指标不可信、只报告部位级的一致度。
     """
     h, w = img_shape[:2]
@@ -377,20 +374,13 @@ def build_labels_from_parts_only(img_shape, part_points, size: int):
 
 def _build_unet(in_ch: int = 3, n_classes: int = 6, base: int = 32):
     """
-    标准 UNet（一种编码器-解码器网络，因为结构像字母 U 而得名）：四层下采样（缩小特征图尺寸）+ 四层上采样（放大回原尺寸）+ 跳跃连接。
-
-    为什么选 UNet 而不是 DeepLab/PSPNet：课程第 8 章讲的是编码器-解码器与
-    跳跃连接这一套思路，UNet 是这套思想最直接的实现，参数量也较小（约 7.8M），
-    在 3000 张图上能在单卡半小时内训完。更大的网络在这个数据量上没有收益。
-
-    跳跃连接的作用必须能讲清：分割需要"这是什么"（深层语义）与
-    "边界在哪"（浅层细节）两类信息，纯编码会丢掉后者，导致边界模糊。
+    标准 UNet：四层下采样（缩小特征图尺寸）+ 四层上采样（放大回原尺寸）+ 跳跃连接。
     """
     import torch.nn as nn
 
     def conv_block(cin, cout):
         """
-        两层 3×3 卷积构成的 UNet 基本单元块，每层卷积后接 BatchNorm（按批次把特征标准化、让训练更稳定的层）与 ReLU（一种激活函数，把负数变成 0、正数保留）。
+        两层 3×3 卷积构成的 UNet 基本单元块，每层卷积后接 BatchNorm与 ReLU。
 
         参数：
         cin: 输入通道数。
@@ -489,7 +479,7 @@ def train(pairs, id_map, locs, size: int, n_classes: int,
     两阶段训练。
 
     阶段一：只训前景。没有前景能力时谈部位没有意义。
-    阶段二：沿用阶段一训练好的同一模型参数继续训练（不是从磁盘加载权重），
+    阶段二：沿用阶段一训练好的同一模型参数继续训练，
     改为五类联合训练。部位像素占比很小，这里用类别权重把它抬上来，
     否则模型会全部预测成背景。
 
@@ -681,7 +671,7 @@ def train(pairs, id_map, locs, size: int, n_classes: int,
 
 def evaluate(model, x_all, y_all, device, n_classes: int, batch: int = 8) -> dict:
     """
-    计算前景级别的 mIoU / Dice 以及部位级别的一致度。mIoU（平均交并比）衡量预测区域与真实区域的重叠程度，Dice 是另一种类似的重叠度量。
+    计算前景级别的 mIoU / Dice 以及部位级别的一致度。mIoU衡量预测区域与真实区域的重叠程度，Dice 是另一种类似的重叠度量。
 
     前景级指标可以直接报告，因为标签来自 CUB 官方提供的二值掩码（只区分鸟体和背景）。
     部位级指标只能叫"一致度"：它只在由关键点圆形区域导出的弱标签像素（类别编号 1 到 n-1）上统计，预测为背景或预测成错误部位都算作漏检；标签值 255（表示前景中尚未细分的像素）不参与部位评估。
@@ -760,8 +750,8 @@ def evaluate(model, x_all, y_all, device, n_classes: int, batch: int = 8) -> dic
 
 def save_weights(model, path: str = None) -> bool:
     """
-    保存 UNet 模型的 state_dict（模型中所有可学习参数的字典），成功返回 True、失败返回 False（不会抛出异常）。
-
+    保存 UNet 模型的 state_dict，成功返回 True、失败返回 False（不会抛出异常）。
+ 
     参数：
     model: 待保存的模型。
     path: 目标文件路径，缺省使用 config.M3_WEIGHTS 中配置的路径。
