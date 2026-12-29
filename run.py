@@ -1,23 +1,20 @@
 # -*- coding: utf-8 -*-
 """ParrotLens 统一入口。
 
-课程考核要求「教师通过运行 run.py 查看整个项目的运行结果」，因此这个文件
-的首要目标不是功能多，而是**一次运行能完整呈现各模块状态，且不让检查的人等**。
-
 行为设计围绕三条约束：
 
 1) 快。阶段一的两个模块只依赖 OpenCV，十几秒就能跑完。后续模块会加载权重
    走「加载 → 评估 → 出结果」的通路，不做现场训练；只有权重缺失时才提示
-   需要训练，并说清预计耗时，让运行者自己决定等不等。
+   需要训练，并说清预计耗时，让运行者自己决定是否训练。
 
 2) 不中断。每个模块各自 try/except 包裹，任何一个失败只标记该模块失败并
-   继续跑后面的。理由很直接：模块之间解耦，一个出错不该让其他的结果也看不到。
+   继续跑后面的。理由：模块之间解耦，一个错误不该让其他的结果也不可见。
 
 3) 可核对。终端输出与 outputs/summary.md 内容一一对应，事后能凭文件复查，
    不依赖终端滚动缓冲。
 
 用法：
-    python run.py              # 完整流程
+    python run.py              # 完整流程（完整跑完所有模块）
     python run.py --only m0,m1 # 只跑指定模块
     python run.py --build-data # 先重建数据索引再跑
     python run.py --no-vis     # 不输出可视化图，只出数字
@@ -78,8 +75,7 @@ def data_needs_rebuild() -> tuple:
 def check_env() -> dict:
     """运行前自检：依赖、数据、权重、设备。
 
-    先查后跑，而不是跑到一半崩。教师机上最可能的失败是依赖没装齐，
-    这时直接指出缺哪个包，比抛一个 ImportError 堆栈有用得多。
+    若有缺失，直接指出缺哪个包。
     """
     status = {
         "missing_pkgs": [],
@@ -147,7 +143,7 @@ def run_module(key: str, ctx: dict) -> dict:
     """运行单个模块，任何异常都收敛为失败状态。
 
     这里刻意不向上抛异常。一个模块的内部错误不应该让整轮检查中断，
-    否则教师看到的就是一段堆栈而不是项目全貌。
+    保证看到项目全貌。
     """
     title = C.MODULE_TITLES.get(key, key)
 
@@ -286,10 +282,12 @@ def _status_marks(status: str) -> str:
             "waiting": "等待数据"}.get(status, status)
 
 
-def write_summary(modules, env, started_at, elapsed, out_path) -> bool:
+def write_summary(modules, env, generated_at, elapsed, out_path) -> bool:
     """生成 summary.md。
 
     内容与终端输出严格对应，行序也一致，这样事后核对时不必在两种格式之间换算。
+    generated_at 是写盘时刻，elapsed 是从脚本启动到写盘前的完整耗时；两者由
+    调用方与终端汇总共用同一组数值，避免两处各算一份时间而互相矛盾。
     返回是否成功写盘。
     """
     lines = []
@@ -297,8 +295,8 @@ def write_summary(modules, env, started_at, elapsed, out_path) -> bool:
     lines.append("")
     lines.append("> 由 `run.py` 自动生成，与终端输出一致。")
     lines.append("")
-    lines.append("> 生成时间：%s" % started_at)
-    lines.append("> 总耗时：%.2f 秒" % elapsed)
+    lines.append("> 生成时间：%s" % generated_at)
+    lines.append("> 总耗时：%.2f 秒（从脚本启动计时，含数据准备与环境自检）" % elapsed)
     lines.append("")
 
     if env.get("synthetic_only"):
@@ -829,11 +827,13 @@ def write_summary(modules, env, started_at, elapsed, out_path) -> bool:
     lines.append("")
     # 固定清单按顺序列出结果文件是否存在；用 ✓/✗ 直接给出，不必让人逐个目录翻
     for name in ("m1_result.json", "m2_result.json", "m3_result.json",
-                 "m4_result.json", "m5_result.json", "m6_result.json",
-                 "summary.md"):
+                 "m4_result.json", "m5_result.json", "m6_result.json"):
         p = os.path.join(C.OUTPUT_DIR, name)
         mark = "✓" if os.path.exists(p) else "✗"
         lines.append("- `outputs/%s` %s" % (name, mark))
+    # summary.md 就是正在写的这份文件，写盘前检查它是否存在没有意义：首次运行时
+    # 会把自己标成 ✗。是否写入成功由返回值交给 main 报告，所以这里直接标本次生成。
+    lines.append("- `outputs/summary.md` ✓（本次生成）")
     lines.append("- `outputs/vis/m0/` 预处理结果图")
     lines.append("- `outputs/vis/m1/` 部位框可视化（报警 / 未报警两类样本）")
     lines.append("")
@@ -897,7 +897,9 @@ def main(argv=None) -> int:
 
     # 统一 UTF-8 输出，避免 Windows 重定向终端时中文打印抛 UnicodeEncodeError
     con.setup_stdio()
-    started = time.strftime("%Y-%m-%d %H:%M:%S")
+    # 整轮计时从脚本启动就开始，包含数据索引检查、环境自检与模块执行；
+    # 这样终端与 summary.md 的“总耗时”是同一段完整运行，不会漏掉准备阶段。
+    run_started = time.time()
 
     # 输出目录在此集中创建；后续各模块只负责往这些目录写文件
     common.ensure_dirs(C.OUTPUT_DIR, C.VIS_DIR,
@@ -941,14 +943,14 @@ def main(argv=None) -> int:
            "force_retrain": bool(args.retrain),
            "overall": bool(args.overall)}
 
-    t_start = time.time()
     results = []
     # 按 keys 顺序串行执行；单模块异常已在 run_module 内收敛，不会中断这里
     for key in keys:
         results.append(run_module(key, ctx))
-    elapsed = time.time() - t_start
 
-    # 汇总
+    # 汇总：耗时与写盘时刻只取一次，终端汇总行与 summary.md 共用这两个变量
+    elapsed = time.time() - run_started
+    generated_at = time.strftime("%Y-%m-%d %H:%M:%S")
     con.title("汇总")
     # 终端汇总表与 summary.md 都从同一份 results 渲染，状态文字统一走 _status_marks
     con.table(
@@ -966,7 +968,7 @@ def main(argv=None) -> int:
              % (n_ok, n_fail, n_pend, n_wait, elapsed))
 
     out_path = os.path.join(C.OUTPUT_DIR, "summary.md")
-    summary_ok = write_summary(results, env, started, elapsed, out_path)
+    summary_ok = write_summary(results, env, generated_at, elapsed, out_path)
     if summary_ok:
         con.ok("结果已写入 outputs/summary.md")
     else:
